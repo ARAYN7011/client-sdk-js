@@ -1768,4 +1768,27 @@ describe('RTCEngine.waitForPCReconnected', () => {
     expect(pcManager.waitForIceRestart).toHaveBeenCalledWith(sessions, 3000);
     expect(pcManager.ensurePCTransportConnection).toHaveBeenCalledTimes(1);
   });
+
+  describe('late TrackPublishedResponse (#2304)', () => {
+    afterEach(() => vi.useRealTimers());
+
+    it('REPRO: rejects after 10s and drops a response arriving at 11s', async () => {
+      vi.useFakeTimers();
+      const engine = new RTCEngine(roomOptionDefaults);
+      const client = engine.client as unknown as { sendAddTrack: () => void; emit: Function };
+      client.sendAddTrack = vi.fn();
+      const accepted = engine.addTrack({ cid: 'cid-1' } as never);
+      const outcome = accepted.then(
+        () => 'resolved',
+        (e) => e,
+      );
+      await vi.advanceTimersByTimeAsync(10_001);
+      expect(((await outcome) as Error).message).toMatch(/timed out/);
+      // late answer: today only logs "missing track resolver"; nothing reconciles the
+      // server-side publication with the client having given up.
+      client.emit(SignalClientEvent.LocalTrackPublished, { cid: 'cid-1', track: { sid: 'TR_1' } });
+      // TODO(fix): assert the chosen reconciliation (see NOTES.md) once the design is agreed.
+    });
+  });
 });
+
